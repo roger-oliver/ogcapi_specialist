@@ -1,0 +1,58 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ogc-ollama
+    ports:
+      - "11434:11434"                # Expose to host for curl/Continue
+    volumes:
+      - ollama_data:/root/.ollama   # Persist models
+    environment:
+      - OLLAMA_HOST=0.0.0.0
+    networks:
+      - ogc-network
+    # Optional: enable GPU if available (remove if no GPU)
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile.agent
+    container_name: ogc-agent
+    stdin_open: true
+    tty: true
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434   # Use service name inside Docker
+    networks:
+      - ogc-network
+    # No port mapping needed for agent
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: ogc-api
+    ports:
+      - "8000:8000"                  # REST API for web apps
+    depends_on:
+      - ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434   # LLM via Ollama
+    networks:
+      - ogc-network
+    # Start after Ollama is ready
+    restart: unless-stopped
+
+networks:
+  ogc-network:
+    driver: bridge
+
+volumes:
+  ollama_data:

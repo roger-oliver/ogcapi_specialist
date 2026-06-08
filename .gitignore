@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+env/
+venv/
+.env
+.venv
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.coverage
+.tox/
+*.log
+*.sqlite3
+.python-version
+
+# Docker
+docker-compose.override.yml
+*.env
+.secrets/
+/data/
+/volumes/

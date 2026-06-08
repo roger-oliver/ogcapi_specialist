@@ -1,0 +1,3 @@
+FROM ollama/ollama:latest
+# Pre-pull the model (optional, increases image size but saves time on first run)
+RUN ollama pull qwen2.5:7b
