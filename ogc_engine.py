@@ -8,15 +8,15 @@ A reusable, stateless (or session-aware) engine that:
   - Executes queries and returns GeoJSON features
   - Supports simple key/value filters AND CQL2 expressions
 
-This is the foundation for the CLI agent (ogc_agent.py), the FastAPI server
-(api_server.py), and the NLU processor (nlu_processor.py).
+This is the foundation for the FastAPI server (api_server.py) and the NLU
+processor (nlu_processor.py).
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlencode
 
 import requests
@@ -619,7 +619,7 @@ class OgcApiEngine:
             "cql2_supported": self.session.cql2_supported,
             "supports_pagination": True,
             "limit": limit,
-            "validation": "OK" if "error" not in locals() else "FAILED",
+            "validation": "OK",
         }
 
     # ------------------------------------------------------------------
@@ -643,33 +643,24 @@ class OgcApiEngine:
 
         Returns both a formatted summary for humans and raw GeoJSON for web apps.
         """
-        params: Dict[str, Any] = {}
+        # Build and validate the request (includes CQL2 property validation)
+        req = self.build_request(
+            base_url, collection_id,
+            simple_filters=simple_filters, bbox=bbox, datetime=datetime,
+            filter=filter, limit=limit, properties=properties, sortby=sortby,
+        )
+        if "error" in req:
+            raise OgcApiError(
+                req["error"],
+                status_code=400,
+                detail=req.get("suggestion", ""),
+            )
 
-        if simple_filters:
-            for k, v in simple_filters.items():
-                params[k] = v
-
-        if bbox:
-            params["bbox"] = bbox
-        if datetime:
-            params["datetime"] = datetime
-        if filter:
-            params["filter-lang"] = "cql2-text"
-            params["filter"] = filter
-        if properties:
-            params["properties"] = properties
-        if sortby:
-            params["sortby"] = sortby
-        params["limit"] = min(limit, MAX_ITEMS_LIMIT)
-
-        items_url = self._get_cached_link("items", collection_id)
-        if not items_url:
-            items_url = f"{base_url.rstrip('/')}/collections/{collection_id}/items"
+        items_url = req["request_uri"]
 
         resp = requests.get(
             items_url,
-            params=params,
-            headers={"Accept": "application/json"},
+            headers={"Accept": "application/geo+json"},
             timeout=DEFAULT_TIMEOUT,
         )
 

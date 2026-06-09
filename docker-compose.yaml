@@ -19,21 +19,6 @@ services:
               count: 1
               capabilities: [gpu]
 
-  agent:
-    build:
-      context: .
-      dockerfile: Dockerfile.agent
-    container_name: ogc-agent
-    stdin_open: true
-    tty: true
-    depends_on:
-      - ollama
-    environment:
-      - OLLAMA_HOST=http://ollama:11434   # Use service name inside Docker
-    networks:
-      - ogc-network
-    # No port mapping needed for agent
-
   api:
     build:
       context: .

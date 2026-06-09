@@ -39,6 +39,16 @@ def pretty(data: dict) -> str:
     return json.dumps(data, indent=2, ensure_ascii=False, default=str)
 
 
+def parse_simple_filters(filter_str: str) -> dict:
+    """Parse 'key=value,key2=value2' into a dict."""
+    filters = {}
+    for pair in filter_str.split(","):
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            filters[k.strip()] = v.strip()
+    return filters
+
+
 def cmd_capabilities(args: argparse.Namespace, engine: OgcApiEngine) -> None:
     """Fetch and display unified capabilities."""
     print(f"\n🔍 Fetching capabilities from: {args.url}\n")
@@ -65,13 +75,7 @@ def cmd_query(args: argparse.Namespace, engine: OgcApiEngine) -> None:
     print(f"\n📊 Querying collection '{args.query}':\n")
 
     # Parse simple key/value filters (format: key=value,key2=value2)
-    simple_filters = None
-    if args.filter:
-        simple_filters = {}
-        for pair in args.filter.split(","):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                simple_filters[k.strip()] = v.strip()
+    simple_filters = parse_simple_filters(args.filter) if args.filter else None
 
     try:
         result = engine.query_items(
@@ -94,13 +98,7 @@ def cmd_build_url(args: argparse.Namespace, engine: OgcApiEngine) -> None:
     """Build and validate a request URL without executing it."""
     print(f"\n🔗 Building URL for collection '{args.build_url}':\n")
 
-    simple_filters = None
-    if args.filter:
-        simple_filters = {}
-        for pair in args.filter.split(","):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                simple_filters[k.strip()] = v.strip()
+    simple_filters = parse_simple_filters(args.filter) if args.filter else None
 
     result = engine.build_request(
         args.url,

@@ -283,9 +283,6 @@ class OgcNluInterpreter:
         # Parse and validate against actual queryables
         result = self._parse_and_validate(raw_response, queryables_data)
 
-        # Enrich with engine context
-        result = self._enrich(result, collection_id, engine)
-
         logger.info(
             f"[SchemaAware] Result: "
             f"filters={result.get('simple_filters')}, "
@@ -587,16 +584,4 @@ class OgcNluInterpreter:
             result.setdefault(key, default)
         return result
 
-    @staticmethod
-    def _enrich(
-        result: Dict[str, Any], collection_id: str, engine: Optional[Any]
-    ) -> Dict[str, Any]:
-        """Enrich result with engine knowledge (no-op if no engine)."""
-        return result
 
-
-# ---------------------------------------------------------------------------
-# Legacy alias for backward compatibility
-# ---------------------------------------------------------------------------
-
-SchemaAwareInterpreter = OgcNluInterpreter

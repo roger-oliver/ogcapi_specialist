@@ -364,9 +364,9 @@ ogcapi_specialist/
 ├── requirements.txt       # Python dependencies
 ├── docker-compose.yaml    # Docker multi-service setup
 ├── Dockerfile.api         # API server container
-├── Dockerfile.agent       # (legacy) Agent container
-├── Dockerfile.ollama      # (legacy) Ollama container
-└── *.md                   # Architecture plans
+├── Dockerfile.ollama      # Ollama container
+├── docs/                  # Architecture plans and design docs
+└── README.md              # This file
 ```
 
 ---
