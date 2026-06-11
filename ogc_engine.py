@@ -7,6 +7,7 @@ A reusable, stateless (or session-aware) engine that:
   - Builds validated request URIs for web app consumption
   - Executes queries and returns GeoJSON features
   - Supports simple key/value filters AND CQL2 expressions
+  - Supports authentication (basic, bearer, apikey) via AuthManager
 
 This is the foundation for the FastAPI server (api_server.py) and the NLU
 processor (nlu_processor.py).
@@ -20,6 +21,8 @@ from typing import Any, Dict, List, Optional, Set
 from urllib.parse import urlencode
 
 import requests
+
+from auth_manager import AuthConfig, AuthManager, AuthType
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -168,22 +171,44 @@ class OgcApiEngine:
             "lakes",
             simple_filters={"name": "Netherlands"},
         )
+
+    With authentication::
+
+        from auth_manager import AuthConfig, AuthType
+        config = AuthConfig(auth_type=AuthType.BEARER, token="eyJhbGciOi...")
+        engine = OgcApiEngine(auth_config=config)
     """
 
-    def __init__(self, session: Optional[OgcApiSession] = None) -> None:
+    def __init__(
+        self,
+        session: Optional[OgcApiSession] = None,
+        auth_config: Optional[AuthConfig] = None,
+    ) -> None:
         self.session = session or OgcApiSession()
+        self.auth_config = auth_config
+        self.auth_manager = AuthManager()
 
     # ------------------------------------------------------------------
     # HTTP helpers
     # ------------------------------------------------------------------
 
     def fetch_json(self, url: str, headers: Optional[dict] = None, timeout: int = DEFAULT_TIMEOUT) -> dict:
-        """Perform an HTTP GET and return parsed JSON."""
-        resp = requests.get(
-            url,
-            headers=headers or {"Accept": "application/json"},
-            timeout=timeout,
-        )
+        """Perform an HTTP GET and return parsed JSON.
+
+        Automatically applies authentication headers if auth_config is set.
+        """
+        merged_headers = {"Accept": "application/json"}
+        if headers:
+            merged_headers.update(headers)
+
+        # Apply auth if configured
+        if self.auth_config and self.auth_config.auth_type != AuthType.NONE:
+            merged_headers = self.auth_manager.apply_auth(merged_headers, self.auth_config)
+            # Handle API key as query param if needed
+            if self.auth_config.auth_type == AuthType.APIKEY and self.auth_config.apikey_param:
+                url = self.auth_manager.apply_apikey_param(url, self.auth_config)
+
+        resp = requests.get(url, headers=merged_headers, timeout=timeout)
         if resp.status_code != 200:
             raise OgcApiError(
                 f"HTTP {resp.status_code} for {url}",
@@ -658,9 +683,17 @@ class OgcApiEngine:
 
         items_url = req["request_uri"]
 
+        # Build request headers with auth
+        request_headers = {"Accept": "application/geo+json"}
+        if self.auth_config and self.auth_config.auth_type != AuthType.NONE:
+            request_headers = self.auth_manager.apply_auth(request_headers, self.auth_config)
+            # Handle API key as query param if needed
+            if self.auth_config.auth_type == AuthType.APIKEY and self.auth_config.apikey_param:
+                items_url = self.auth_manager.apply_apikey_param(items_url, self.auth_config)
+
         resp = requests.get(
             items_url,
-            headers={"Accept": "application/geo+json"},
+            headers=request_headers,
             timeout=DEFAULT_TIMEOUT,
         )
 

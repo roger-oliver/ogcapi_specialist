@@ -88,6 +88,27 @@ Output ONLY this JSON (no markdown, no extra text):
 
 
 # ---------------------------------------------------------------------------
+# Collection suggestion prompt — suggest best collection from user intent
+# ---------------------------------------------------------------------------
+
+COLLECTION_SUGGEST_PROMPT = """\
+Given a user request and a list of OGC API Features collections, \
+suggest the most relevant collection ID.
+
+User request: {user_request}
+
+Available collections:
+{collection_list}
+
+Rules:
+- Match by collection ID, title, or description
+- Consider the user's intent (what they want to query)
+- Return ONLY the collection ID (no explanation, no extra text)
+
+Collection ID:"""
+
+
+# ---------------------------------------------------------------------------
 # Schema-aware prompt — for a known collection with real property names/types
 # ---------------------------------------------------------------------------
 
@@ -179,7 +200,7 @@ class OgcNluInterpreter:
     Raises ``OllamaNotAvailable`` if Ollama is not installed or not running.
     """
 
-    def __init__(self, model: str = "qwen2.5:7b", timeout: int = 60):
+    def __init__(self, model: str = "qwen2.5-coder:7b", timeout: int = 60):
         self.model = model
         self.timeout = timeout
 

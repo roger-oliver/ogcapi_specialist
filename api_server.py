@@ -2,6 +2,7 @@
 api_server.py — FastAPI Gateway for OGC API Features Specialist
 
 Provides a REST API that:
+  - Interactive conversational agent (/chat) — guided discovery & querying
   - Interprets natural language → structured OGC API queries (/interpret)
   - Builds validated request URIs for web apps (/build-url)
   - Returns unified server capabilities (/capabilities)
@@ -10,6 +11,7 @@ Provides a REST API that:
   - Executes queries and returns GeoJSON (/collections/{id}/query)
 
 Endpoints:
+  POST /api/v1/chat                           Interactive conversational agent (V6)
   POST /api/v1/interpret                      Natural language → structured query
   POST /api/v1/build-url                      Parameters → validated URI
   GET  /api/v1/capabilities                   Unified server capabilities
@@ -17,7 +19,7 @@ Endpoints:
   GET  /api/v1/collections/{id}/queryables    Filterable properties
   GET  /api/v1/collections/{id}/properties    Property summary w/ examples
   POST /api/v1/collections/{id}/query         Execute query → GeoJSON
-  POST /api/v1/collections/{id}/ask           Natural language → execute → GeoJSON (NEW)
+  POST /api/v1/collections/{id}/ask           Natural language → execute → GeoJSON
   GET  /api/v1/health                         Health check
   GET  /                                      Root → API info
 """
@@ -61,6 +63,14 @@ def get_engine(session_id: Optional[str] = None) -> tuple[OgcApiEngine, str]:
         sessions[sid] = OgcApiEngine()
         logger.info(f"Created new session: {sid}")
     return sessions[sid], sid
+
+
+# ---------------------------------------------------------------------------
+# Global chat agent instance (persists sessions across requests)
+# ---------------------------------------------------------------------------
+
+from chat_agent import ChatAgent
+chat_agent = ChatAgent()
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +290,32 @@ class AskClarificationResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# V6: Interactive conversational agent models
+# ---------------------------------------------------------------------------
+
+
+class ChatRequest(BaseModel):
+    """Interactive conversational request."""
+
+    message: str = Field(..., description="User message (natural language)")
+    session_id: Optional[str] = Field(None, description="Session ID for multi-turn conversation. Omit to start new.")
+
+
+class ChatResponse(BaseModel):
+    """Conversational response with state and results."""
+
+    session_id: str = Field(..., description="Session ID for next message")
+    response: str = Field(..., description="Human-readable response from the agent")
+    state: str = Field(..., description="Current conversation state (idle, need_base_url, need_collection, etc.)")
+    collections: Optional[List[Dict[str, Any]]] = Field(None, description="Available collections (when showing)")
+    queryables: Optional[List[str]] = Field(None, description="Queryable property names (when showing)")
+    features: Optional[List[Dict[str, Any]]] = Field(None, description="GeoJSON features (when returning results)")
+    request_used: Optional[str] = Field(None, description="The actual HTTP request made to the OGC server")
+    auth_required: bool = Field(False, description="Whether authentication is required by the target server")
+    auth_type: Optional[str] = Field(None, description="Detected authentication type (basic, bearer, apikey)")
+
+
+# ---------------------------------------------------------------------------
 # Startup time for health endpoint
 # ---------------------------------------------------------------------------
 
@@ -336,6 +372,7 @@ async def root():
         "version": "1.0.0",
         "docs": "/docs",
         "endpoints": {
+            "POST /api/v1/chat": "Interactive conversational agent (V6)",
             "POST /api/v1/interpret": "Natural language → structured query",
             "POST /api/v1/build-url": "Parameters → validated URI",
             "GET /api/v1/capabilities": "Unified server capabilities",
@@ -658,6 +695,44 @@ async def ask_collection(collection_id: str, request: AskRequest):
         raise HTTPException(status_code=e.status_code or 502, detail=str(e))
     except Exception as e:
         logger.exception(f"ask_collection error for '{collection_id}'")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ---------------------------------------------------------------------------
+# V6: Interactive conversational agent endpoint
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/v1/chat", response_model=ChatResponse)
+async def chat(request: ChatRequest):
+    """Interactive conversational endpoint for OGC API Features.
+
+    This is the main entry point for natural language interaction (V6).
+    The agent guides users through:
+
+    1. Connecting to a server (base URL + optional authentication)
+    2. Discovering collections
+    3. Understanding queryable properties
+    4. Building and executing queries
+    5. Presenting results with the actual request used
+
+    The conversation is stateful — use the returned `session_id` for
+    subsequent messages to continue the conversation.
+
+    Example first message:
+        {"message": "Show me castles in Gelderland"}
+
+    The agent will ask for the base URL, then guide you through
+    collection selection, property filtering, and query execution.
+    """
+    try:
+        result = chat_agent.process_message(
+            session_id=request.session_id or str(uuid.uuid4()),
+            message=request.message,
+        )
+        return ChatResponse(**result)
+    except Exception as e:
+        logger.exception("chat error")
         raise HTTPException(status_code=500, detail=str(e))
 
 

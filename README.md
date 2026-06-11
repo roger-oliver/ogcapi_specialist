@@ -16,25 +16,43 @@ GeoJSON FeatureCollection + explanation + metadata
 
 ---
 
-## Architecture (V5)
+## Architecture (V6)
 
 ```
-┌──────────────┐     ┌───────────────────┐     ┌─────────────────────┐
-│   curl /     │────▶│   FastAPI Server  │────▶│   OgcNluInterpreter │
-│   Web App    │     │   (api_server.py) │     │   (nlu_processor.py)│
-└──────────────┘     └───────────────────┘     └─────────────────────┘
-                           │                           │
-                           ▼                           ▼
-                    ┌──────────────┐           ┌──────────────┐
-                    │ OgcApiEngine │           │   Ollama     │
-                    │(ogc_engine.py)│          │  (qwen2.5:7b)│
-                    └──────┬───────┘           └──────────────┘
-                           │
-                           ▼
-                    ┌─────────────────────┐
-                    │ OGC API Features    │
-                    │ Server (remote)     │
-                    └─────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                    INTERACTIVE CONVERSATIONAL AGENT                    │
+│                    (NEW in V6)                                         │
+│   ┌────────────────────────────────────────────────────────────┐     │
+│   │  POST /api/v1/chat                                         │     │
+│   │  ├── State Machine: IDLE → NEED_BASE_URL → NEED_COLLECTION │     │
+│   │  │                → NEED_PROPERTIES → READY → COMPLETE      │     │
+│   │  ├── Auth Detection: probes server, asks for credentials    │     │
+│   │  └── NL Understanding: interprets user messages at each step│     │
+│   └────────────────────────────────────────────────────────────┘     │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                     API GATEWAY LAYER (FastAPI)                       │
+│   ┌────────────────────────────────────────────────────────────┐     │
+│   │  POST /api/v1/chat  — Interactive conversational endpoint   │     │
+│   │  POST /api/v1/interpret — NL → structured query             │     │
+│   │  POST /api/v1/build-url — Parameters → validated URI        │     │
+│   │  GET  /api/v1/capabilities — Unified server capabilities    │     │
+│   │  GET  /api/v1/collections — List all collections            │     │
+│   │  POST /api/v1/collections/{id}/query — Execute query        │     │
+│   │  POST /api/v1/collections/{id}/ask — NL → GeoJSON           │     │
+│   └────────────────────────────────────────────────────────────┘     │
+└───────────────────────────────────┬──────────────────────────────────┘
+                                    │
+                                    ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                     CORE ENGINE LAYER (Enhanced)                      │
+│   ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  │
+│   │ OgcApiEngine     │  │ AuthManager      │  │ OgcNluInterpreter│  │
+│   │ (auth-aware)     │  │ (auth_manager.py)│  │ (enhanced)       │  │
+│   └──────────────────┘  └──────────────────┘  └──────────────────┘  │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Two-Pass NLU Flow
@@ -42,6 +60,28 @@ GeoJSON FeatureCollection + explanation + metadata
 1. **Pass 1 — `detect_collection()`**: Sends the user's text + available collections to the LLM. The LLM identifies which collection the user wants.
 
 2. **Pass 2 — `interpret_for_collection()`**: Fetches the real JSON Schema from the OGC server's `/queryables` endpoint. Builds a prompt with actual property names, types, and examples. The LLM extracts structured query parameters.
+
+### Interactive Conversational Agent (V6)
+
+The V6 release introduces an interactive conversational agent that guides users through discovery, query building, and execution.
+
+**Key Features:**
+- **Generic**: Works with ANY OGC API Features service worldwide
+- **Interactive**: Multi-turn conversation that asks for missing information
+- **Auth-aware**: Automatically detects authentication requirements
+- **Request-transparent**: Always returns the actual HTTP request used
+
+**Example Flow:**
+```
+User: "Show me castles in Gelderland"
+Agent: "What is the base URL of the service?"
+User: "https://demo.pygeoapi.io/master"
+Agent: "Connected! Found 17 collections. I suggest 'dutch_castles'."
+User: "dutch_castles"
+Agent: "This collection has 16 queryable properties. Filter by specific properties?"
+User: "provincie = Gelderland"
+Agent: "Found 10 features. Request: GET /collections/dutch_castles/items?provincie=Gelderland&limit=10"
+```
 
 ---
 
@@ -160,7 +200,7 @@ ollama serve
 
 **Terminal 2 — Pull model:**
 ```bash
-ollama pull qwen2.5:7b
+ollama pull qwen2.5-coder:7b
 ```
 
 **Terminal 3 — API Server:**
@@ -181,7 +221,50 @@ curl http://localhost:8000/api/v1/health
 
 All examples use the public demo server at `https://demo.pygeoapi.io/master`.
 
-### 1. Explore Server Capabilities
+### 1. Interactive Conversational Agent (V6)
+
+The recommended way to interact with the system is via the `/chat` endpoint:
+
+```bash
+# Step 1: Start a conversation
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Show me castles in Gelderland"}'
+
+# Response asks for base URL
+# {"session_id": "abc123", "response": "What is the base URL?", "state": "need_base_url"}
+
+# Step 2: Provide the base URL
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "https://demo.pygeoapi.io/master", "session_id": "abc123"}'
+
+# Response shows collections and suggests one
+# {"session_id": "abc123", "response": "Connected! Found 17 collections...", "state": "need_collection"}
+
+# Step 3: Select collection
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "dutch_castles", "session_id": "abc123"}'
+
+# Response shows queryable properties
+# {"session_id": "abc123", "response": "This collection has 16 queryable properties...", "state": "need_properties"}
+
+# Step 4: Apply filter
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Content-Type: application/json" \
+  -d '{"message": "provincie = Gelderland", "session_id": "abc123"}'
+
+# Response returns GeoJSON features + request used
+# {"features": [...], "request_used": "GET /collections/dutch_castles/items?provincie=Gelderland&limit=10"}
+```
+
+**Or use the interactive CLI:**
+```bash
+python cli_test.py --interactive
+```
+
+### 2. Explore Server Capabilities
 
 ```bash
 curl -X 'GET' \
@@ -302,6 +385,7 @@ Returns **503 Service Unavailable**:
 
 | Method | Path | Purpose |
 |--------|------|---------|
+| `POST` | `/api/v1/chat` | **Interactive conversational agent (V6)** |
 | `GET` | `/api/v1/health` | Health check |
 | `GET` | `/api/v1/capabilities?base_url=...` | Server capabilities |
 | `GET` | `/api/v1/collections?base_url=...` | List all collections |
@@ -321,38 +405,17 @@ Interactive API docs at [http://localhost:8000/docs](http://localhost:8000/docs)
 
 This is **just the beginning**. The project will evolve to support:
 
-### Phase 1 — Authentication (In Progress)
+### Phase 1 — Authentication ✅ COMPLETED
 - **Basic Authentication** — OGC servers behind HTTP Basic Auth
 - **Bearer Token** — token-based authentication (e.g., Keycloak, Auth0)
 - **API Key** — key-based authentication passed as header or query param
 - Secure credential storage per session
 
-### Phase 2 — Pure Natural Language
-The goal: **inform just the OGC API Features URL and speak naturally**. No structured parameters, no collection IDs.
-
-```bash
-# Future — just say what you want:
-"what are the capabilities?"
-# → formatted response as markdown AND json
-
-"what are the queryable collections?"
-# → formatted response as markdown AND json
-
-"list all the collections"
-# → formatted response as markdown AND json
-
-"what are the other features around the point 5.0 52.0?"
-# → spatial query, formatted response
-
-"show me the castles in Gelderland from the dutch_castles collection"
-# → auto-detects collection, extracts filter, returns GeoJSON
-
-"what properties can I filter on in the lakes collection?"
-# → returns queryables schema in readable format
-
-"how many lakes are there?"
-# → returns numberMatched
-```
+### Phase 2 — Interactive Conversational Agent ✅ COMPLETED
+- Multi-turn conversation guiding users through discovery
+- Automatic collection suggestion based on user intent
+- Auth detection and credential collection
+- Request tracking with every response
 
 ### Phase 3 — Response Formatting
 - **Markdown** responses for human readability in terminals
@@ -372,10 +435,12 @@ The goal: **inform just the OGC API Features URL and speak naturally**. No struc
 
 ```
 ogcapi_specialist/
-├── api_server.py          # FastAPI REST API (10 endpoints)
+├── api_server.py          # FastAPI REST API (11 endpoints)
+├── auth_manager.py        # Authentication detection and management (V6)
+├── chat_agent.py          # Interactive conversational agent (V6)
 ├── nlu_processor.py       # OgcNluInterpreter (schema-aware NLU)
-├── ogc_engine.py          # OgcApiEngine (OGC API Features client)
-├── cli_test.py            # CLI test harness
+├── ogc_engine.py          # OgcApiEngine (OGC API Features client, auth-aware)
+├── cli_test.py            # CLI test harness (with interactive mode)
 ├── requirements.txt       # Python dependencies
 ├── docker-compose.yaml    # Docker multi-service setup
 ├── Dockerfile.api         # API server container
@@ -391,7 +456,7 @@ ogcapi_specialist/
 | Problem | Solution |
 |---------|----------|
 | `"Ollama not available"` | Run `ollama serve` and verify with `curl localhost:11434/api/tags` |
-| `"Model not pulled"` | Run `ollama pull qwen2.5:7b` (~4.5 GB download) |
+| `"Model not pulled"` | Run `ollama pull qwen2.5-coder:7b` (~4.5 GB download) |
 | `Address already in use` | Kill existing process: `fuser -k 8000/tcp` |
 | GPU not detected in Docker | Install `nvidia-container-toolkit` and restart Docker |
 | Server returns 400 on filter | The OGC server may not support your filter syntax. Use `/queryables` to check |

@@ -26,6 +26,9 @@ Usage:
 
     # Get 5 examples from a collection
     python cli_test.py --url https://demo.pygeoapi.io/master --examples lakes --limit 5
+
+    # Interactive conversational mode (V6)
+    python cli_test.py --interactive
 """
 
 import argparse
@@ -126,16 +129,86 @@ def cmd_examples(args: argparse.Namespace, engine: OgcApiEngine) -> None:
     print(f"\nTotal: {len(features)} features")
 
 
+def cmd_interactive(args: argparse.Namespace, engine: OgcApiEngine) -> None:
+    """Run an interactive conversational session."""
+    from chat_agent import ChatAgent
+    import uuid
+
+    agent = ChatAgent()
+    session_id = str(uuid.uuid4())
+
+    print("\n" + "=" * 60)
+    print("  OGC API Features Interactive Agent (V6)")
+    print("=" * 60)
+    print("Type your questions in natural language.")
+    print("Commands: 'quit' to exit, 'help' for help, 'reset' to start over")
+    print("=" * 60 + "\n")
+
+    while True:
+        try:
+            user_input = input("You: ").strip()
+            if not user_input:
+                continue
+            if user_input.lower() in ("quit", "exit", "q"):
+                print("\nGoodbye!")
+                break
+            if user_input.lower() == "help":
+                print_help()
+                continue
+
+            result = agent.process_message(session_id, user_input)
+
+            print(f"\nAgent: {result['response']}\n")
+
+            if result.get("features"):
+                print(f"[{len(result['features'])} features returned]")
+            if result.get("request_used"):
+                print(f"[Request: {result['request_used']}]")
+            if result.get("auth_required"):
+                print(f"[Auth required: {result.get('auth_type', 'unknown')}]")
+            print()
+
+        except KeyboardInterrupt:
+            print("\n\nGoodbye!")
+            break
+        except Exception as e:
+            print(f"\nError: {e}\n")
+
+
+def print_help() -> None:
+    """Print help for interactive mode."""
+    print("""
+Available commands:
+  quit, exit, q    - Exit the interactive session
+  help             - Show this help message
+  reset, new       - Start a new query session
+  list             - Show all available collections
+
+Natural language examples:
+  "Show me castles in Gelderland"
+  "What capabilities does this server have?"
+  "Filter by name = Netherlands"
+  "Show me all items"
+  "What properties can I filter on?"
+""")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="OGC API Features Engine CLI Test",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
-    parser.add_argument("--url", required=True, help="Base URL of the OGC API Features server")
+
+    # Interactive mode (standalone, no --url needed)
+    parser.add_argument("--interactive", "-i", action="store_true",
+                        help="Start interactive conversational mode (V6)")
+
+    # URL for direct modes
+    parser.add_argument("--url", help="Base URL of the OGC API Features server")
 
     # Modes (mutually exclusive)
-    mode = parser.add_argument_group("mode (choose one)")
+    mode = parser.add_argument_group("mode (choose one, or use --interactive)")
     mode.add_argument("--capabilities", action="store_true", help="Get unified server capabilities")
     mode.add_argument("--collections", action="store_true", help="List all collections")
     mode.add_argument("--properties", metavar="COLLECTION_ID", help="Get property summary for a collection")
@@ -153,11 +226,23 @@ def main() -> None:
 
     args = parser.parse_args()
 
+    # Handle interactive mode
+    if args.interactive:
+        engine = OgcApiEngine()
+        cmd_interactive(args, engine)
+        return
+
+    # For direct modes, URL is required
+    if not args.url:
+        parser.print_help()
+        print("\n❌ --url is required for direct modes (or use --interactive)")
+        sys.exit(1)
+
     # Validate that exactly one mode is selected
     modes = [args.capabilities, args.collections, args.properties, args.query, args.build_url, args.examples]
     if sum(1 for m in modes if m) != 1:
         parser.print_help()
-        print("\n❌ Please specify exactly one mode: --capabilities, --collections, --properties, --query, --build-url, or --examples")
+        print("\n❌ Please specify exactly one mode: --capabilities, --collections, --properties, --query, --build-url, --examples, or --interactive")
         sys.exit(1)
 
     engine = OgcApiEngine()

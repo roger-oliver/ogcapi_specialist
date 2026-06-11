@@ -11,7 +11,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt uvicorn
 
 COPY ogc_engine.py .
+COPY auth_manager.py .
 COPY nlu_processor.py .
+COPY chat_agent.py .
 COPY api_server.py .
 
 # Expose API port
